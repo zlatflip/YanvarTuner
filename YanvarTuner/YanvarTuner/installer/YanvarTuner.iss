@@ -37,21 +37,3 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Tasks: deskto
 [Run]
 Filename: "{app}\{#MyAppExe}"; Description: "Запустить {#MyAppName}"; Flags: nowait postinstall skipifsilent
 
-[Code]
-function WebView2Installed(): Boolean;
-const
-  Key = 'SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
-var
-  V: String;
-begin
-  Result := RegQueryStringValue(HKLM, Key, 'pv', V) or RegQueryStringValue(HKCU, Key, 'pv', V);
-end;
-
-function InitializeSetup(): Boolean;
-begin
-  Result := True;
-  if not WebView2Installed() then
-    MsgBox('Не найден компонент Microsoft Edge WebView2 Runtime. Без него окно программы не откроется. ' +
-      'Установите его отсюда: https://developer.microsoft.com/microsoft-edge/webview2/ ' +
-      'Установка продолжится, но запускать программу стоит после установки WebView2.', mbInformation, MB_OK);
-end;
