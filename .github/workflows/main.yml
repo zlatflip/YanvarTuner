@@ -1,0 +1,39 @@
+
+name: build-installer
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r YanvarTuner/requirements.txt
+
+      - name: Build application
+        run: |
+          cd YanvarTuner
+          pyinstaller --onefile --windowed --noconfirm --name YanvarTuner --add-data "web;web" main.py
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" YanvarTuner\installer\YanvarTuner.iss'
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: YanvarTuner-Setup
+          path: YanvarTuner/dist/YanvarTuner-Setup.exe
