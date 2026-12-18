@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Откатка Январь 7.2: УОЗ и ЦН по ускорениям</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1c2430;--mu:#667;--ac:#d9480f;--bd:#d5d9e0}
+@media(prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1e232b;--tx:#e8ecf2;--mu:#9aa4b2;--ac:#ff8a4c;--bd:#343b47}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif}
+header{padding:12px 16px;background:var(--card);border-bottom:1px solid var(--bd)}h1{font-size:17px;margin:0}
+main{padding:12px;max-width:1200px;margin:auto}.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:12px;margin-bottom:12px}
+h2{font-size:14px;margin:0 0 8px}button,input,select{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}button.p{background:var(--ac);color:#fff;border-color:var(--ac)}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:end}.row label{font-size:12px;color:var(--mu);display:flex;flex-direction:column;gap:2px}
+.row input{width:90px}.mu{color:var(--mu);font-size:12px}.tw{overflow:auto;max-height:55vh}
+table{border-collapse:collapse}td,th{border:1px solid var(--bd);padding:3px 7px;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+th{background:var(--bg);color:var(--mu)}.warn{background:#fff3cd;color:#5c4400;padding:8px;border-radius:6px;font-size:12px;margin-bottom:8px}
+canvas{width:100%;height:280px;border:1px solid var(--bd);border-radius:6px}.fl{display:flex;gap:6px;align-items:center;margin:3px 0}
+</style></head><body>
+<header><h1>Откатка Январь 7.2 (J7ES): УОЗ и ЦН/ПЦН по методу ускорений</h1></header>
+<main>
+<div class="card"><div class="warn">Метод: несколько заездов на полном газу в одной передаче с разным УОЗ (например −2°, 0°, +2° к текущей прошивке). Где обороты растут быстрее — там момент выше. Условия заездов (передача, температура, ветер, уклон, заряд топлива) должны совпадать. Следите за детонацией: ищите оптимум на слух и по каналу детонации, а не только по ускорению. Прогоняйте результат на безопасном запасе и проверяйте свечи.</div>
+<h2>1. Логи (CSV/TXT из MotoLog и т.п.)</h2>
+<input type="file" id="f" multiple><div id="fl"></div>
+<div class="mu">Для каждого лога укажите УОЗ-смещение, если в логе нет реального УОЗ.</div></div>
+
+<div class="card"><h2>2. Каналы</h2><div class="row" id="map"></div>
+<div class="row" style="margin-top:8px">
+<label>Единицы времени<select id="tu"><option value="1">секунды</option><option value="0.001">миллисекунды</option><option value="fix">нет — фикс. шаг</option></select></label>
+<label>Шаг, с (если нет времени)<input id="dt" value="0.1"></label>
+<label>Дроссель ≥ %<input id="tp" value="90"></label>
+<label>Окно сглаживания (точек)<input id="sw" value="5"></label>
+<label>Шаг по оборотам<input id="rs" value="250"></label>
+<label>Мин. точек в ячейке<input id="mn" value="3"></label>
+<label>Порог детонации &gt;<input id="kt" value="0"></label></div></div>
+
+<div class="card"><h2>3. УОЗ по ускорению</h2><div class="row"><button class="p" id="go">Рассчитать</button><button id="ex1">Экспорт CSV</button><label>Макс. шаг УОЗ от испытанных, °<input id="ml" value="0"></label></div>
+<canvas id="cv" width="1100" height="280" style="margin-top:8px"></canvas><div class="tw" id="r1"></div></div>
+
+<div class="card"><h2>4. Топливо: поправка к ЦН/ПЦН по лямбде (ШДК)</h2>
+<div class="row"><label>Канал лямбды<select id="lc"></select></label><label>Тип сигнала<select id="lt"><option value="l">лямбда</option><option value="a">AFR (14.7=1)</option></select></label>
+<label>Целевая лямбда<input id="lg" value="0.88"></label><label>Дроссель ≥ % (для топлива)<input id="tf" value="0"></label><label>Ячеек по ЦН<input id="nz" value="8"></label>
+<button class="p" id="go2">Рассчитать</button><button id="ex2">Экспорт CSV</button></div>
+<div class="mu">+% = смесь бедная, топлива добавить; −% = богатая. Применяйте к таблице ЦН/ПЦН вашей прошивки, соответствующей ячейкам (обороты × ЦН).</div>
+<div class="tw" id="r2"></div></div></main>
+<script>
+const $=id=>document.getElementById(id);let logs=[],hdr=[],E1='',E2='';
+const G={t:/врем|time|^t$/i,n:/обор|rpm|nдв|^n$/i,z:/цн|цикл|cycl|mair|наполн/i,u:/уоз|ign|spark|adv/i,p:/дпдз|tps|thr|дросс/i,k:/дет|knock/i,l:/лямб|lambda|шдк|afr|ego|\bl\b/i};
+const FL=[['t','Время'],['n','Обороты'],['z','ЦН'],['u','УОЗ'],['p','Дроссель (ДПДЗ), %'],['k','Детонация']];
+function parse(txt){const L=txt.split(/\r?\n/).filter(s=>s.trim());const d=['\t',';',','].map(c=>[c,L[0].split(c).length]).sort((a,b)=>b[1]-a[1])[0][0];
+ const h=L[0].split(d).map(s=>s.trim().replace(/^"|"$/g,''));const rows=[];
+ for(let i=1;i<L.length;i++){const c=L[i].split(d);if(c.length<h.length-1)continue;rows.push(c.map(x=>parseFloat(x.replace(',','.'))))}return{h,rows}}
+$('f').onchange=async e=>{logs=[];for(const f of e.target.files){const p=parse(await f.text());logs.push({name:f.name,h:p.h,rows:p.rows,off:0})}
+ if(!logs.length)return;hdr=logs[0].h;
+ $('fl').innerHTML='';logs.forEach((l,i)=>{const d=document.createElement('div');d.className='fl';d.innerHTML='<span></span><input style="width:80px" value="0" title="УОЗ-смещение, °"> <span class="mu"></span>';
+  d.children[0].textContent=l.name;d.children[2].textContent=l.rows.length+' строк';d.children[1].onchange=()=>l.off=parseFloat(d.children[1].value)||0;$('fl').appendChild(d)});
+ const opt=(sel,s)=>hdr.map((h,i)=>'<option value="'+i+'"'+(i==s?' selected':'')+'>'+h.replace(/</g,'&lt;')+'</option>').join('');
+ const guess=r=>{const i=hdr.findIndex(h=>r.test(h));return i<0?0:i};
+ $('map').innerHTML=FL.map(([k,n])=>'<label>'+n+'<select id="m_'+k+'">'+(k=='k'||k=='z'||k=='u'?'<option value="-1">— нет —</option>':'')+opt(hdr,guess(G[k]))+'</select></label>').join('');
+ ['k'].forEach(k=>{const i=hdr.findIndex(h=>G[k].test(h));$('m_'+k).value=i});
+ $('lc').innerHTML=opt(hdr,guess(G.l))};
+const mi=k=>+$('m_'+k).value,P=id=>parseFloat($(id).value);
+function series(l){const c={};for(const[k]of FL)c[k]=mi(k);const n=l.rows.length,o={};
+ for(const k in c)o[k]=c[k]<0?null:l.rows.map(r=>r[c[k]]);
+ const tu=$('tu').value;o.T=tu=='fix'?l.rows.map((_,i)=>i*P('dt')):o.t.map(x=>x*parseFloat(tu));return o}
+function smooth(a,w){const h=w>>1;return a.map((_,i)=>{let s=0,n=0;for(let j=i-h;j<=i+h;j++)if(j>=0&&j<a.length&&!isNaN(a[j])){s+=a[j];n++}return n?s/n:NaN})}
+let R1=null;
+$('go').onclick=()=>{if(!logs.length)return;const st=P('rs'),tp=P('tp'),sw=Math.max(1,P('sw')|0),mn=P('mn'),kt=P('kt');
+ const runs=logs.map(l=>{const s=series(l),rp=smooth(s.n,sw),B=new Map();
+  for(let i=1;i<rp.length-1;i++){const dt=s.T[i+1]-s.T[i-1];if(!(dt>0))continue;const a=(rp[i+1]-rp[i-1])/dt;
+   if(s.p[i]<tp||a<=0||a>6000||isNaN(a))continue;const b=Math.round(rp[i]/st)*st,e=B.get(b)||{a:0,u:0,n:0,k:0};
+   e.a+=a;e.u+=s.u?s.u[i]:l.off;e.n++;if(s.k&&s.k[i]>kt)e.k++;B.set(b,e)}return{name:l.name,B}});
+ const bins=[...new Set(runs.flatMap(r=>[...r.B.keys()]))].sort((a,b)=>a-b);
+ const rows=bins.map(b=>{const pts=[];runs.forEach(r=>{const e=r.B.get(b);if(e&&e.n>=mn)pts.push({a:e.a/e.n,u:e.u/e.n,k:e.k>0,name:r.name})});
+  const ok=pts.filter(p=>!p.k);let best=null,gain=null,note='';
+  if(ok.length>=2){const us=ok.map(p=>p.u),lo=Math.min(...us),hi=Math.max(...us);let u;
+   if(ok.length>=3){const f=fit(ok),vx=-f[1]/(2*f[2]);u=f[2]<0&&isFinite(vx)?Math.min(hi,Math.max(lo,vx)):ok.reduce((m,p)=>p.a>m.a?p:m).u}
+   else u=ok.reduce((m,p)=>p.a>m.a?p:m).u;best=u;const ml=P('ml')||0;best=Math.min(hi+ml,Math.max(lo,best));
+   const base=ok.reduce((m,p)=>Math.abs(p.u-us.reduce((x,y)=>x+y)/us.length)<Math.abs(m.u-us.reduce((x,y)=>x+y)/us.length)?p:m);
+   gain=(Math.max(...ok.map(p=>p.a))/Math.min(...ok.map(p=>p.a))-1)*100;if(ok.length<pts.length)note='дет. исключена'}
+  else note=pts.length?'мало данных/дет.':'нет';return{b,pts,best,gain,note}});
+ R1={runs,rows};draw();table1()};
+function fit(p){let n=p.length,sx=0,sx2=0,sx3=0,sx4=0,sy=0,sxy=0,sx2y=0;const m=p.reduce((s,q)=>s+q.u,0)/n;
+ p.forEach(q=>{const x=q.u-m,y=q.a;sx+=x;sx2+=x*x;sx3+=x**3;sx4+=x**4;sy+=y;sxy+=x*y;sx2y+=x*x*y});
+ const A=[[n,sx,sx2,sy],[sx,sx2,sx3,sxy],[sx2,sx3,sx4,sx2y]];
+ for(let i=0;i<3;i++){let mx=i;for(let r=i+1;r<3;r++)if(Math.abs(A[r][i])>Math.abs(A[mx][i]))mx=r;[A[i],A[mx]]=[A[mx],A[i]];
+  if(Math.abs(A[i][i])<1e-12)return[0,0,0];for(let r=0;r<3;r++)if(r!=i){const f=A[r][i]/A[i][i];for(let c=i;c<4;c++)A[r][c]-=f*A[i][c]}}
+ const c0=A[0][3]/A[0][0],c1=A[1][3]/A[1][1],c2=A[2][3]/A[2][2];return[c0-c1*m+c2*m*m,c1-2*c2*m,c2]}
+function table1(){const{runs,rows}=R1;let h='<table><tr><th>Обороты</th>'+runs.map(r=>'<th>'+esc(r.name)+'<br>уск. / УОЗ</th>').join('')+'<th>Лучший УОЗ, °</th><th>Разброс уск., %</th><th></th></tr>';
+ E1='Обороты;Лучший УОЗ;Разброс %\n';
+ rows.forEach(r=>{h+='<tr><td>'+r.b+'</td>'+runs.map(x=>{const p=r.pts.find(p=>p.name==x.name);return'<td'+(p&&p.k?' style="color:#c00"':'')+'>'+(p?p.a.toFixed(0)+' / '+p.u.toFixed(1)+(p.k?' ⚠':''):'—')+'</td>'}).join('')
+  +'<td><b>'+(r.best==null?'—':r.best.toFixed(1))+'</b></td><td>'+(r.gain==null?'—':r.gain.toFixed(1))+'</td><td class="mu">'+r.note+'</td></tr>';
+  E1+=r.b+';'+(r.best==null?'':r.best.toFixed(1))+';'+(r.gain==null?'':r.gain.toFixed(1))+'\n'});$('r1').innerHTML=h+'</table>'}
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+function draw(){const c=$('cv'),x=c.getContext('2d'),W=c.width,H=c.height;x.clearRect(0,0,W,H);const{runs,rows}=R1;
+ const bs=rows.map(r=>r.b);if(!bs.length)return;const x0=Math.min(...bs),x1=Math.max(...bs);let mx=0;runs.forEach(r=>r.B.forEach(e=>mx=Math.max(mx,e.a/e.n)));
+ const X=v=>50+(v-x0)/(x1-x0||1)*(W-70),Y=v=>H-30-v/(mx||1)*(H-50);const cs=getComputedStyle(document.body);x.strokeStyle=cs.getPropertyValue('--bd');x.fillStyle=cs.getPropertyValue('--mu');x.font='12px sans-serif';
+ for(let i=0;i<=4;i++){const v=mx*i/4;x.beginPath();x.moveTo(50,Y(v));x.lineTo(W-20,Y(v));x.stroke();x.fillText(v.toFixed(0),4,Y(v)+4)}
+ bs.forEach((b,i)=>{if(i%2==0)x.fillText(b,X(b)-12,H-10)});
+ runs.forEach((r,i)=>{x.strokeStyle='hsl('+(i*65+10)+',70%,50%)';x.lineWidth=2;x.beginPath();let f=1;bs.forEach(b=>{const e=r.B.get(b);if(!e)return;const px=X(b),py=Y(e.a/e.n);f?x.moveTo(px,py):x.lineTo(px,py);f=0});x.stroke();
+  x.fillStyle=x.strokeStyle;x.fillText(r.name,60+i*150,14)});x.fillStyle=cs.getPropertyValue('--mu');x.fillText('ускорение, об/мин/с',W-150,30)}
+$('go2').onclick=()=>{if(!logs.length)return;const st=P('rs'),tf=P('tf'),lg=P('lg'),nz=Math.max(2,P('nz')|0),lc=+$('lc').value,at=$('lt').value=='a',mn=P('mn');
+ const pts=[];logs.forEach(l=>{const s=series(l);l.rows.forEach((r,i)=>{let lam=r[lc];if(at)lam/=14.7;if(isNaN(lam)||lam<=0||s.p[i]<tf||!s.z||isNaN(s.z[i]))return;pts.push([s.n[i],s.z[i],lam])})});
+ if(!pts.length){$('r2').textContent='Нет данных: проверьте каналы (нужны обороты, ЦН и лямбда).';return}
+ const zs=pts.map(p=>p[1]),z0=Math.min(...zs),z1=Math.max(...zs),zw=(z1-z0)/nz||1;const G=new Map(),rb=new Set();
+ pts.forEach(p=>{const b=Math.round(p[0]/st)*st,zi=Math.min(nz-1,Math.floor((p[1]-z0)/zw)),k=b+'|'+zi,e=G.get(k)||{s:0,n:0};e.s+=p[2];e.n++;G.set(k,e);rb.add(b)});
+ const B=[...rb].sort((a,b)=>a-b);let h='<table><tr><th>Обороты \\ ЦН</th>';E2='Обороты';
+ for(let j=0;j<nz;j++){const a=(z0+j*zw).toFixed(2);h+='<th>'+a+'…</th>';E2+=';'+a}E2+='\n';
+ B.forEach(b=>{h+='<tr><th>'+b+'</th>';E2+=b;for(let j=0;j<nz;j++){const e=G.get(b+'|'+j);
+  if(!e||e.n<mn){h+='<td>—</td>';E2+=';'}else{const c=Math.max(-25,Math.min(25,(e.s/e.n/lg-1)*100));h+='<td style="background:hsla('+(120-Math.abs(c)*5)+',70%,50%,.3)" title="λ='+(e.s/e.n).toFixed(3)+', n='+e.n+'">'+(c>0?'+':'')+c.toFixed(1)+'</td>';E2+=';'+c.toFixed(1)}}h+='</tr>';E2+='\n'});
+ $('r2').innerHTML=h+'</table>'};
+const dl=(t,n)=>saveBlob(n,new Blob(['\ufeff'+t],{type:'text/csv'}));
+$('ex1').onclick=()=>E1&&dl(E1,'uoz_po_uskoreniyu.csv');$('ex2').onclick=()=>E2&&dl(E2,'toplivo_popravka.csv');
+
+function saveBlob(name,blob){const P=window.pywebview||(window.parent&&window.parent.pywebview);
+ if(P&&P.api&&P.api.save){blob.arrayBuffer().then(ab=>{let s='';const u=new Uint8Array(ab);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));P.api.save(name,btoa(s))});return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click()}
+</script></body></html>

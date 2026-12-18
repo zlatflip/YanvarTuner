@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Редактор прошивок ЭБУ ВАЗ</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--tx:#1c2430;--mu:#667;--ac:#d9480f;--bd:#d5d9e0}
+@media(prefers-color-scheme:dark){:root{--bg:#14171c;--card:#1e232b;--tx:#e8ecf2;--mu:#9aa4b2;--ac:#ff8a4c;--bd:#343b47}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px system-ui,sans-serif}
+header{padding:12px 16px;background:var(--card);border-bottom:1px solid var(--bd);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:17px;margin:0;flex:1}h2{font-size:14px;margin:0 0 8px}
+main{display:grid;grid-template-columns:300px 1fr;gap:12px;padding:12px}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:8px;padding:12px;margin-bottom:12px}
+button,input,select{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:5px 9px}
+button{cursor:pointer}button.p{background:var(--ac);color:#fff;border-color:var(--ac)}button:disabled{opacity:.4}
+label{display:block;font-size:12px;color:var(--mu);margin-top:6px}input,select{width:100%}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.list div{padding:6px 8px;border-radius:6px;cursor:pointer;display:flex;justify-content:space-between}
+.list div:hover{background:var(--bg)}.list .on{background:var(--ac);color:#fff}
+.tw{overflow:auto;max-height:60vh}table{border-collapse:collapse;user-select:none}
+td,th{border:1px solid var(--bd);padding:3px 7px;text-align:right;min-width:48px;font-variant-numeric:tabular-nums;font-size:13px}
+th{background:var(--bg);color:var(--mu);font-weight:600;position:sticky}
+td.s{outline:2px solid var(--ac);outline-offset:-2px}td.ch{font-weight:700;text-decoration:underline}
+.bar{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}.bar input{width:80px}
+.mu{color:var(--mu);font-size:12px}pre{margin:0;font:12px ui-monospace,monospace;overflow:auto;max-height:200px}
+.warn{background:#fff3cd;color:#5c4400;padding:8px;border-radius:6px;font-size:12px}
+</style></head><body>
+<header><h1>Редактор прошивок ЭБУ ВАЗ (универсальный)</h1>
+<input type="file" id="f" accept=".bin,.BIN,.hex,*/*" style="width:auto">
+<button id="undo" disabled>↶ Отмена</button><button id="save" class="p" disabled>Сохранить .bin</button></header>
+<main><div>
+<div class="card"><h2>Файл</h2><div id="info" class="mu">Файл не загружен</div></div>
+<div class="card"><h2>Карты</h2><div class="list" id="list"></div>
+<div class="bar" style="margin-top:8px"><button id="exp">Экспорт карт</button><button id="imp">Импорт</button><input type="file" id="impf" hidden></div></div>
+<div class="card"><h2>Новая / правка карты</h2>
+<label>Название</label><input id="n" value="Зажигание">
+<div class="g2"><div><label>Адрес (hex)</label><input id="o" value="0000"></div><div><label>Тип данных</label><select id="t"><option>u8</option><option>i8</option><option>u16le</option><option>u16be</option><option>i16le</option><option>i16be</option></select></div>
+<div><label>Столбцов</label><input id="c" type="number" value="16"></div><div><label>Строк</label><input id="r" type="number" value="16"></div>
+<div><label>Множитель</label><input id="k" value="1"></div><div><label>Смещение</label><input id="b" value="0"></div>
+<div><label>Ось X (адрес, u8)</label><input id="ax" placeholder="необяз."></div><div><label>Ось Y (адрес, u8)</label><input id="ay" placeholder="необяз."></div>
+<div><label>Знаков после точки</label><input id="d" type="number" value="1"></div><div><label>Ед. изм.</label><input id="u" placeholder="°, мс"></div></div>
+<div class="bar" style="margin-top:8px"><button id="add" class="p">Добавить</button><button id="upd">Обновить</button><button id="del">Удалить</button></div></div>
+<div class="card"><h2>Поиск осей</h2><div class="mu">Находит возрастающие последовательности байтов — обычно это оси таблиц (обороты, нагрузка, температура).</div>
+<div class="bar" style="margin-top:6px"><button id="scan">Искать</button></div><div class="list" id="sc" style="max-height:160px;overflow:auto"></div></div>
+</div><div>
+<div class="card"><div class="warn">Перед записью в ЭБУ проверьте контрольную сумму: многие блоки её проверяют. Всегда храните исходную прошивку и проверяйте результат на стенде.</div></div>
+<div class="card"><h2 id="mt">Выберите или добавьте карту</h2>
+<div class="bar"><button data-o="+">+</button><button data-o="-">−</button><input id="st" value="1" title="шаг"><button data-o="*">× %</button><button data-o="=">Задать</button>
+<button id="sel">Выделить всё</button><span class="mu" id="rng"></span></div>
+<div class="tw"><table id="tb"></table></div></div>
+<div class="card"><h2>Hex-просмотр от адреса карты</h2><pre id="hx"></pre></div>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);
+let buf=null,orig=null,fname='firmware.bin',maps=[],cur=-1,sel=null,hist=[],drag=false;
+const SZ={u8:1,i8:1,u16le:2,u16be:2,i16le:2,i16be:2};
+const key=()=>'vazmaps:'+(buf?buf.length:0);
+function saveMaps(){try{localStorage.setItem(key(),JSON.stringify(maps))}catch(e){}}
+function loadMaps(){try{maps=JSON.parse(localStorage.getItem(key())||'[]')}catch(e){maps=[]}}
+function rd(o,t){const s=SZ[t];if(o<0||o+s>buf.length)return NaN;let v;
+ if(s==1)v=buf[o];else v=t.endsWith('le')?buf[o]|buf[o+1]<<8:buf[o]<<8|buf[o+1];
+ if(t[0]=='i')v=s==1?(v<<24>>24):(v<<16>>16);return v}
+function wr(o,t,v){const s=SZ[t],lo=t[0]=='i'?-(2**(8*s-1)):0,hi=t[0]=='i'?2**(8*s-1)-1:2**(8*s)-1;
+ v=Math.max(lo,Math.min(hi,Math.round(v)));if(v<0)v+=2**(8*s);
+ if(s==1)buf[o]=v;else if(t.endsWith('le')){buf[o]=v&255;buf[o+1]=v>>8}else{buf[o]=v>>8;buf[o+1]=v&255}}
+const M=()=>maps[cur];
+const addr=(m,r,c)=>m.off+(r*m.cols+c)*SZ[m.type];
+const phys=(m,raw)=>raw*m.k+m.b;
+function formMap(){const p=s=>s.trim()===''?null:parseInt(s,16);
+ return{name:$('n').value||'Карта',off:parseInt($('o').value,16)||0,type:$('t').value,cols:+$('c').value||1,rows:+$('r').value||1,
+ k:parseFloat($('k').value)||1,b:parseFloat($('b').value)||0,ax:p($('ax').value),ay:p($('ay').value),d:+$('d').value||0,u:$('u').value}}
+function fillForm(m){$('n').value=m.name;$('o').value=m.off.toString(16).toUpperCase();$('t').value=m.type;$('c').value=m.cols;$('r').value=m.rows;
+ $('k').value=m.k;$('b').value=m.b;$('ax').value=m.ax==null?'':m.ax.toString(16);$('ay').value=m.ay==null?'':m.ay.toString(16);$('d').value=m.d;$('u').value=m.u||''}
+function list(){$('list').innerHTML='';maps.forEach((m,i)=>{const d=document.createElement('div');if(i==cur)d.className='on';
+ d.innerHTML='<span></span><span class="mu"></span>';d.children[0].textContent=m.name;d.children[1].textContent=m.off.toString(16).toUpperCase()+' '+m.cols+'×'+m.rows;
+ d.children[1].style.color=i==cur?'#fff':'';d.onclick=()=>{cur=i;sel=null;fillForm(m);render()};$('list').appendChild(d)})}
+function render(){list();const tb=$('tb');tb.innerHTML='';if(!buf||cur<0){return}
+ const m=M();$('mt').textContent=m.name+(m.u?' ('+m.u+')':'');
+ let mn=1e18,mx=-1e18;const vals=[];
+ for(let r=0;r<m.rows;r++){vals[r]=[];for(let c=0;c<m.cols;c++){const v=phys(m,rd(addr(m,r,c),m.type));vals[r][c]=v;if(v<mn)mn=v;if(v>mx)mx=v}}
+ const hr=tb.insertRow();hr.insertCell().outerHTML='<th></th>';
+ for(let c=0;c<m.cols;c++){const h=document.createElement('th');h.style.top=0;h.textContent=m.ax!=null?buf[m.ax+c]:c;hr.appendChild(h)}
+ for(let r=0;r<m.rows;r++){const tr=tb.insertRow();const h=document.createElement('th');h.style.left=0;h.textContent=m.ay!=null?buf[m.ay+r]:r;tr.appendChild(h);
+  for(let c=0;c<m.cols;c++){const a=addr(m,r,c),v=vals[r][c],td=tr.insertCell();td.textContent=isNaN(v)?'—':v.toFixed(m.d);
+   const t=mx>mn?(v-mn)/(mx-mn):0;td.style.background='hsla('+(220-220*t)+',70%,50%,.28)';
+   let ch=false;for(let i=0;i<SZ[m.type];i++)if(buf[a+i]!==orig[a+i])ch=true;if(ch)td.className='ch';
+   if(sel&&r>=sel.r1&&r<=sel.r2&&c>=sel.c1&&c<=sel.c2)td.classList.add('s');
+   td.onmousedown=e=>{drag=true;sel={r0:r,c0:c,r1:r,r2:r,c1:c,c2:c};render();e.preventDefault()};
+   td.onmouseover=()=>{if(drag){sel.r1=Math.min(sel.r0,r);sel.r2=Math.max(sel.r0,r);sel.c1=Math.min(sel.c0,c);sel.c2=Math.max(sel.c0,c);paintSel()}}}}
+ hex(m)}
+function paintSel(){const m=M(),rows=$('tb').rows;for(let r=0;r<m.rows;r++)for(let c=0;c<m.cols;c++){const td=rows[r+1].cells[c+1];
+ td.classList.toggle('s',!!sel&&r>=sel.r1&&r<=sel.r2&&c>=sel.c1&&c<=sel.c2)}}
+document.addEventListener('mouseup',()=>{if(drag){drag=false;render()}});
+function hex(m){let s='',st=m.off&~15;for(let i=0;i<256&&st+i<buf.length;i+=16){let l=(st+i).toString(16).toUpperCase().padStart(6,'0')+'  ';
+ for(let j=0;j<16&&st+i+j<buf.length;j++)l+=buf[st+i+j].toString(16).toUpperCase().padStart(2,'0')+' ';s+=l+'\n'}$('hx').textContent=s}
+function push(){hist.push(buf.slice());if(hist.length>60)hist.shift();$('undo').disabled=false}
+document.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>{
+ if(!buf||cur<0)return;const m=M(),s=parseFloat($('st').value);if(isNaN(s))return;
+ const S=sel||{r1:0,r2:m.rows-1,c1:0,c2:m.cols-1};push();const op=b.dataset.o;
+ for(let r=S.r1;r<=S.r2;r++)for(let c=S.c1;c<=S.c2;c++){const a=addr(m,r,c);let p=phys(m,rd(a,m.type));
+  p=op=='+'?p+s:op=='-'?p-s:op=='*'?p*(1+s/100):s;wr(a,m.type,(p-m.b)/m.k)}render()});
+$('sel').onclick=()=>{if(cur>=0){sel={r0:0,c0:0,r1:0,r2:M().rows-1,c1:0,c2:M().cols-1};render()}};
+$('undo').onclick=()=>{if(hist.length){buf.set(hist.pop());$('undo').disabled=!hist.length;render();info()}};
+function info(){let s=0;for(const x of buf)s=(s+x)&0xFFFF;let diff=0;for(let i=0;i<buf.length;i++)if(buf[i]!==orig[i])diff++;
+ $('info').textContent=fname+' — '+buf.length+' байт ('+(buf.length/1024)+' КБ). Изменено байт: '+diff+'. Сумма байтов (16 бит): 0x'+s.toString(16).toUpperCase().padStart(4,'0')}
+$('f').onchange=e=>{const f=e.target.files[0];if(!f)return;fname=f.name;const r=new FileReader();
+ r.onload=()=>{buf=new Uint8Array(r.result);orig=buf.slice();hist=[];cur=-1;sel=null;loadMaps();$('save').disabled=false;info();list();render()};r.readAsArrayBuffer(f)};
+$('save').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf]));
+ a.download=fname.replace(/(\.\w+)?$/,'_mod$1');a.click()};
+$('add').onclick=()=>{if(!buf)return alert('Сначала загрузите файл');maps.push(formMap());cur=maps.length-1;saveMaps();render()};
+$('upd').onclick=()=>{if(cur<0)return;maps[cur]=formMap();saveMaps();render()};
+$('del').onclick=()=>{if(cur<0)return;maps.splice(cur,1);cur=-1;saveMaps();render()};
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(maps,null,1)]));a.download='maps.json';a.click()};
+$('imp').onclick=()=>$('impf').click();
+$('impf').onchange=e=>{const r=new FileReader();r.onload=()=>{try{maps=JSON.parse(r.result);cur=-1;saveMaps();render()}catch(x){alert('Неверный файл')}};r.readAsText(e.target.files[0])};
+$('scan').onclick=()=>{if(!buf)return;const out=[];let i=0;
+ while(i<buf.length&&out.length<150){let j=i;while(j+1<buf.length&&buf[j+1]>=buf[j])j++;const n=j-i+1;
+  if(n>=8&&new Set(buf.subarray(i,j+1)).size>=Math.min(n,6))out.push([i,n]);i=j+1}
+ $('sc').innerHTML='';out.forEach(([o,n])=>{const d=document.createElement('div');d.innerHTML='<span></span><span class="mu"></span>';
+  d.children[0].textContent=o.toString(16).toUpperCase().padStart(4,'0');d.children[1].textContent=n+' байт: '+buf[o]+'…'+buf[o+n-1];
+  d.onclick=()=>{$('ax').value=o.toString(16).toUpperCase();$('c').value=n};$('sc').appendChild(d)});
+ if(!out.length)$('sc').textContent='Ничего не найдено'};
+
+function saveBlob(name,blob){const P=window.pywebview||(window.parent&&window.parent.pywebview);
+ if(P&&P.api&&P.api.save){blob.arrayBuffer().then(ab=>{let s='';const u=new Uint8Array(ab);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));P.api.save(name,btoa(s))});return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click()}
+$('save').onclick=()=>saveBlob(fname.replace(/(\.\w+)?$/,'_mod$1'),new Blob([buf]));
+$('exp').onclick=()=>saveBlob('maps.json',new Blob([JSON.stringify(maps,null,1)]));
+</script></body></html>
